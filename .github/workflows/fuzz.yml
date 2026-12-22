@@ -1,0 +1,58 @@
+name: Weekly fuzzing
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-fuzzing
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: Fuzz every target
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned fuzzing toolchain
+        run: |
+          toolchain=$(python3 -c 'import tomllib; print(tomllib.load(open("fuzz/rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+          rustup toolchain install "$toolchain" --profile minimal
+          echo "FUZZ_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+      - name: Cache pinned cargo-fuzz
+        id: cargo-fuzz-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-fuzz
+          key: ${{ runner.os }}-cargo-fuzz-0.13.2
+      - name: Install pinned cargo-fuzz
+        if: steps.cargo-fuzz-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-fuzz --version 0.13.2
+      - name: Run bounded sanitizer-backed campaigns
+        shell: bash
+        run: |
+          targets=$(cargo +"$FUZZ_TOOLCHAIN" fuzz list)
+          test -n "$targets"
+          failed=()
+          for target in $targets; do
+            cargo +"$FUZZ_TOOLCHAIN" fuzz run "$target" -- -max_total_time=60 -rss_limit_mb=2048 || failed+=("$target")
+          done
+          if [ "${#failed[@]}" -ne 0 ]; then
+            echo "::error::Failed fuzz targets: ${failed[*]}"
+            exit 1
+          fi
+      - name: Retain crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: fuzz-artifacts-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fuzz/artifacts
+          if-no-files-found: ignore
+          retention-days: 30

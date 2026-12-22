@@ -187,8 +187,6 @@ jobs:
             --output "$RUNNER_TEMP/m8-fixture.noindex" \
             --target-dir "$GITHUB_WORKSPACE/target/native-candidate" \
             --github-output "$GITHUB_OUTPUT"
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target/native-candidate
       - name: Retain native candidate identity
         run: |
           cp "${{ steps.candidate.outputs.candidate }}/build.json" perf-results/native-build.json

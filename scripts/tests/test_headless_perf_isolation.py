@@ -31,7 +31,6 @@ def workflow_job(workflow: str, name: str) -> str:
 class HeadlessPerformanceIsolationTests(unittest.TestCase):
     def test_candidate_builders_publish_one_attempt_bound_complete_product(self) -> None:
         for filename, platforms in (("ci.yml", ("linux", "macos")),
-                                    ("nightly.yml", ("linux", "macos")),
                                     ("performance.yml", ("linux",))):
             workflow = (REPO / ".github/workflows" / filename).read_text()
             for platform in platforms:
@@ -56,8 +55,7 @@ class HeadlessPerformanceIsolationTests(unittest.TestCase):
                     self.assertNotIn("perf_gate.sh", build)
 
     def test_native_measurements_keep_platform_provenance_and_fixed_samples(self) -> None:
-        for filename, linux_job, macos_job in (("performance.yml", "performance-linux", "performance-macos"),
-                                              ("nightly.yml", "linux-release-budget", "macos-release-budget")):
+        for filename, linux_job, macos_job in (("performance.yml", "performance-linux", "performance-macos"),):
             workflow = (REPO / ".github/workflows" / filename).read_text()
             linux = workflow_job(workflow, linux_job)
             macos = workflow_job(workflow, macos_job)

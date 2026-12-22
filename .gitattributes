@@ -6,3 +6,6 @@ crates/rw-core/tests/fixtures/init/** -text whitespace=-trailing-space
 
 # Canonical scaffold mappings are machine-readable paths.
 packages/plugin-sdk/fixtures/scaffold/files.txt text eol=lf
+
+# Patches apply to upstream sources byte for byte on every checkout host.
+*.patch -text

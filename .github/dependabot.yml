@@ -23,14 +23,11 @@ updates:
     patterns: ["*"]
     multi-ecosystem-group: application-dependencies
 
+  # Dependabot's Bun updater cannot resolve file: dependencies, so packages marked
+  # local_dependencies in the inventory are updated by hand.
   # BEGIN package inventory projection
   - package-ecosystem: bun
     directory: /packages/docs-site
-    patterns: ["*"]
-    multi-ecosystem-group: application-dependencies
-
-  - package-ecosystem: bun
-    directory: /packages/plugin-host
     patterns: ["*"]
     multi-ecosystem-group: application-dependencies
 
@@ -41,11 +38,6 @@ updates:
 
   - package-ecosystem: bun
     directory: /packages/tui
-    patterns: ["*"]
-    multi-ecosystem-group: application-dependencies
-
-  - package-ecosystem: bun
-    directory: /packages/js-host
     patterns: ["*"]
     multi-ecosystem-group: application-dependencies
 

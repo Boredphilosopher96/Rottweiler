@@ -190,7 +190,7 @@ security-sensitive and intentionally ignored.
 | TUI | golden screens rendered through OpenTUI's in-memory native test renderer, input latency harness, component tests | `bun test` in `packages/tui` + `vhs` for visual review artifacts |
 | E2E | print-mode runs on real repos under replay; production-composition acceptance fixtures | `tests/e2e/` |
 | Security | the acceptance list in 05-SECURITY (sandbox EPERM assertions, canary-string leak fuzzing, injection corpus) | dedicated `security-tests` job |
-| Fuzz | config parser, TOON decoder, plugin RPC framing, event-log reader | `cargo fuzz`, nightly job |
+| Fuzz | config parser, TOON decoder, plugin RPC framing, event-log reader | `cargo fuzz`, weekly job |
 
 Attachment acceptance includes cursor-anchored `@` paths with spaces, clipboard and local-path images, removal, rejected-preview/send preservation, async-submit reconciliation, safe workspace traversal rejection, and a real authenticated command POST carrying the maximum legal two-image envelope.
 
@@ -274,7 +274,7 @@ privileged Linux security gate exercises the syscall policy and mount topology.
 | Engine→TUI event latency over the socket, p99 | < 2ms | contract harness |
 | Turn overhead (engine time excluding provider latency) | protected p99: < 60ms; PR smoke median < 20ms | replay timing |
 | Compaction pause (UI blocked) | 0ms (fully async) | assertion: UI events processed during compaction |
-| Memory, 8-hour stress session (engine + TUI combined) | < 600 MiB RSS | soak test, nightly |
+| Memory, 8-hour stress session (engine + TUI combined) | < 600 MiB RSS | exact-tag soak, v1+ releases |
 | Release size | Platform product budgets from `contracts/release-contract.json` | `scripts/release_contract.py validate-build`; generated Rust and TypeScript projections |
 
 Engine size optimization is deferred: all platforms use the existing 50 MiB
@@ -283,8 +283,7 @@ builds consume that same contract; helper, JavaScript bundle, archive extraction
 and expanded archive limits remain enforced. Size is still recorded in candidate
 receipts so a later optimization budget can be based on measured artifacts.
 
-The required manually dispatched protected-performance, nightly, and release
-headless gates enforce the platform ceilings above at p99 over 500 fresh
+The manually dispatched protected-performance headless gates enforce the platform ceilings above at p99 over 500 fresh
 processes on fixed native `ubuntu-24.04` X64 and `macos-15` ARM64 images.
 The per-PR smoke runs on an unpinned hosted image, so it is
 deliberately a screening gate rather than release evidence: it enforces the
@@ -375,14 +374,14 @@ The required pull-request and `main` TUI smoke measures input dispatch through
 native frame capture with wall time, requiring every trial's median below 16ms.
 Its frame-compute fixtures (streaming, tool-output bursts, Tools workspace)
 likewise screen the median process-CPU frame cost against the platform p95
-budget; the p95 and p99.9 frame budgets are enforced by the protected, nightly,
-and release runs on fixed images. Every tier reports each sample and percentile.
+budget; the p95 and p99.9 frame budgets are enforced by the protected runs on
+fixed images. Every tier reports each sample and percentile.
 Input reports retain every wall/CPU sample and the selected statistic.
 The same-process UDS transport harness uses wall-clock median below 2ms for
 shared-runner smoke and wall-clock p99 below 2ms for controlled qualification.
 Transport reports retain every wall/CPU sample and the selected statistic;
 process-wide CPU time includes background threads and is not event latency.
-Protected performance, nightly and release gates retain the strict wall-clock
+Protected performance gates retain the strict wall-clock
 input-to-echo and socket p99 budgets on their fixed native images. These gates
 are the user-visible latency authority; smoke results do not qualify p99.
 
@@ -420,13 +419,12 @@ measured provenance is required, and absolute-budget failures cannot be
 waived. On pull requests only, a relative regression may be waived when a
 maintainer applies the `perf-waiver` label **and** the PR body contains a
 `## Perf waiver justification` section of at least 80 characters and 12 words
-describing the evidence and tradeoff. Nightly and release jobs never accept
-waivers.
+describing the evidence and tradeoff. Release jobs never accept waivers.
 
 Bootstrap suites identify which values are observations and which are derived
 from absolute ceilings. Ceiling-derived values are not empirical measurements
 and do not satisfy measured qualification. Pull-request jobs may use bootstrap
-suites for smoke comparison. Nightly and exact-tag core and soak jobs pass
+suites for smoke comparison. Exact-tag soak jobs pass
 `--require-measured`, retain their real per-platform JSON observations, and
 require reviewed runner, artifact, profile and workload provenance. A
 `measured` label alone does not establish comparability between different
@@ -458,19 +456,18 @@ while selecting and killing its current direct TUI child, then resumes it and
 requires a new TUI on the same engine PID with the persisted transcript intact. It samples combined RSS for the complete supervisor process
 tree throughout and fails immediately above 600 MiB. A memory failure retains
 the per-process RSS snapshot and workload counters without persisting command
-arguments or credentials. Nightly and tag-release
+arguments or credentials. V1 and later tag-release
 workflows run it for 28,800 seconds on dedicated self-hosted runners labeled
 `soak` for macOS arm64 and Linux x86_64. The resulting JSON is retained and
 checked against the platform's measured `soak` suite in
 `benchmarks/performance-baseline.json`; bootstrap provenance deliberately
-blocks nightly and release completion. Tag-release soaks install and run
+blocks release completion. Tag-release soaks install and run
 the exact already-built archive that publication will sign. `run-soak.py`
 requires either `--candidate` with a verified native receipt, or
 `--release-archive` and `--release-version` with exact installed-member comparison.
 Both modes verify before launching and again after physical shutdown, including
 the renderer, helper identity, and licenses; changed inputs cannot produce a
-passing result. Nightly soaks consume the complete native candidate built in
-isolated build jobs. No compilation occurs inside the soak. Dedicated
+passing result. No compilation occurs inside the soak. Dedicated
 runners are required because hosted Actions jobs cannot sustain one continuous
 eight-hour process.
 
@@ -502,7 +499,7 @@ A corpus of structured payloads (search results, dir listings, MCP responses, di
 
 ## 5. Capability evals (the "best performing harness" claim)
 
-- **terminal-bench subset** (20 tasks) run nightly against a pinned model: track solve rate, tokens, wall time, cost. The harness's job is to not be the bottleneck — compare against a baseline harness (pi or Claude Code) on the same model monthly; regressions in solve-rate-per-dollar are investigated as bugs.
+- **terminal-bench subset** (20 tasks) run for v1 and later releases against a pinned model: track solve rate, tokens, wall time, cost. The harness's job is to not be the bottleneck — compare against a baseline harness (pi or Claude Code) on the same model monthly; regressions in solve-rate-per-dollar are investigated as bugs.
 - **Self-hosting**: Rottweiler development uses Rottweiler. The v1.0 gate requires two consecutive weeks of dogfooding with zero P0s (data loss, hang, corruption).
 - **Compatibility matrix**: ported artifacts (a Claude Code command set, a pi extension rewritten on the plugin SDK, an AGENTS.md-standard repo) exercised in CI as conformance fixtures.
 
@@ -529,8 +526,8 @@ one-time fixture or a single development run.
 Ordinary CI has one stable `CI required` aggregate. Workflow YAML owns its
 mandatory dependencies; `scripts/ci_inventory.py` checks that every job is
 included and path filtering cannot suppress a result. Missing, failed, skipped
-or cancelled prerequisites fail the aggregate. Package checks run independently
-on both platforms, using the real-package inventory in
+or cancelled prerequisites fail the aggregate. Each platform job checks every package and reports all
+failures, using the real-package inventory in
 `contracts/package-inventory.json`. Frozen installation precedes checks, local
 package dependencies are prepared in dependency order, and every excluded fuzz
 binary compiles in PR CI. Scheduled fuzzing derives targets from Cargo and its
@@ -556,7 +553,7 @@ files, and physical retirement under the existing deadlines. They neither search
 for target binaries nor compile during execution. Production Bun/TypeScript
 sandbox conformance and SDK workflows still run independently. The fixture host
 validates the helper receipt and owns a private executable snapshot; Linux seals
-its bytes against mutation. CI and coverage build these prerequisites before the
+its bytes against mutation. CI builds these prerequisites before the
 test command. The product executable retains its own worker entrypoint; neither
 fixture nor a fixture role is added to the shipped product bundle.
 
@@ -641,12 +638,6 @@ leave soak qualification incomplete.
 
 
 Per-PR: fmt · clippy `-D warnings` · unit+integration (replay, network-denied) · client and plugin protocol codegen checks (`cargo xtask codegen --check` validates committed projections from `rw-types`, `rw-providers`, and `rw-plugin-protocol`) · semantic ownership, toolchain ownership, dependency-direction, and guarded-network-boundary checks · `bun test` + typecheck in `packages/tui` · TUI goldens · security tests · perf smoke (startup + latency) · `cargo deny`/`audit` · docs build.
-Weekly/manual risk evidence: `cargo llvm-cov` records workspace line coverage
-without imposing an unreviewed percentage, while bounded `cargo-mutants`
-campaigns must catch mutations in permission, trust, signed-update, and plugin
-capability boundaries. Evidence is retained per exact run. Establish a required
-coverage threshold only after reviewing the first protected measurements;
-lowering a later threshold requires the same review as a performance waiver.
 Manual protected performance: isolated Linux build artifacts plus macOS binaries built directly on the measurement host to avoid download provenance distortion · 500-sample full p99 gates on fixed native hosted Linux X64 and macOS ARM64 images · M4/M8/TUI performance and release-size evidence.
 M8 identifies activated MCP fixtures through their kernel executable images
 (`/proc/<pid>/exe` on Linux and `proc_pidpath` on macOS), comparing bounded
@@ -656,7 +647,7 @@ approved programs execute from private snapshots or sealed descriptors. The gate
 still requires exactly three descendant fixture processes in three distinct
 process groups, no startup activation, and complete child-group retirement after
 shutdown. Image hashing occurs outside the prompt-ready timing interval.
-Nightly: full perf suite · real eight-hour supervised soak with retained baseline evidence · fuzzers · the non-optional Terminal-Bench subset on v1+ development lines · macOS + Linux release matrix · real WSL2 acceptance on GitHub-hosted Windows Server 2025. Pre-v1 nightlies omit Terminal-Bench capability qualification.
+Weekly: every fuzz target runs a bounded sanitizer-backed campaign on a hosted runner.
 Pre-release: the manually dispatched non-publishing preflight validates
 repository-owned public signing inputs, measured baselines, protected
 configuration, and the current 14-day dogfood ledger before invoking the exact

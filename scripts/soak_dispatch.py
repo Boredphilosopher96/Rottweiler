@@ -1,4 +1,4 @@
-"""Dispatch one verified platform candidate and bound its runner queue wait."""
+"""Bound the runner queue wait of the exact-tag release soaks."""
 from __future__ import annotations
 
 import argparse
@@ -9,11 +9,9 @@ import re
 import signal
 import subprocess
 import time
-import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORMS = json.loads((ROOT / "contracts/soak-platforms.json").read_text())
-WORKER = "protected-soak.yml"
 QUEUE_SECONDS = 15 * 60
 
 
@@ -51,37 +49,6 @@ class GitHub:
         raise ValueError("GitHub result exceeded pagination bound")
 
 
-def artifact_name(platform: str, run_id: int, attempt: int) -> str:
-    prefix = PLATFORMS[platform]["artifact_prefix"]
-    return f"{prefix}-native-candidate-{run_id}-{attempt}"
-
-
-def validate_candidate(api: GitHub, platform: str, run_id: int, attempt: int, sha: str) -> str:
-    import yaml
-    if run_id < 1 or attempt < 1 or re.fullmatch(r"[0-9a-f]{40}", sha) is None:
-        raise ValueError("invalid candidate identity")
-    run = api.request(f"actions/runs/{run_id}")
-    if (run["head_repository"]["full_name"] != api.repository or run["head_branch"] != "main"
-            or run["head_sha"] != sha or run["run_attempt"] != attempt
-            or run["path"].split("@")[0] != ".github/workflows/nightly.yml"
-            or run["event"] not in ("schedule", "workflow_dispatch")):
-        raise ValueError("candidate is not the expected trusted nightly attempt")
-    workflow = yaml.load((ROOT / ".github/workflows/nightly.yml").read_text(), Loader=yaml.BaseLoader)
-    build_name = workflow["jobs"][PLATFORMS[platform]["build_job"]]["name"]
-    jobs = api.pages(f"actions/runs/{run_id}/jobs?filter=all", "jobs")
-    matching = [job for job in jobs if job["name"] == build_name and job["run_attempt"] <= attempt]
-    producer_attempt = max((job["run_attempt"] for job in matching), default=0)
-    matching = [job for job in matching if job["run_attempt"] == producer_attempt]
-    if len(matching) != 1 or matching[0]["conclusion"] != "success":
-        raise ValueError("platform build did not succeed")
-    name = artifact_name(platform, run_id, producer_attempt)
-    artifacts = api.pages(f"actions/runs/{run_id}/artifacts", "artifacts")
-    matches = [item for item in artifacts if item["name"] == name]
-    if len(matches) != 1 or matches[0]["expired"]:
-        raise ValueError("candidate artifact missing, ambiguous, or expired")
-    return name
-
-
 def write_report(path: Path, report: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
@@ -90,8 +57,7 @@ def write_report(path: Path, report: dict) -> None:
 
 
 def watch_worker(api: GitHub, child_id: int, output: Path, *, clock=time.monotonic,
-                 sleep=time.sleep, queue_seconds=QUEUE_SECONDS,
-                 workload_names: tuple[str, ...] = ("Eight-hour workload",)) -> int:
+                 workload_names: tuple[str, ...], sleep=time.sleep, queue_seconds=QUEUE_SECONDS) -> int:
     report = {"schema_version": 1, "worker_run_id": child_id,
               "status": "queued", "qualification": "not_exercised"}
     write_report(output, report)
@@ -139,99 +105,21 @@ def watch_worker(api: GitHub, child_id: int, output: Path, *, clock=time.monoton
         return 1
 
 
-def dispatch(api: GitHub, platform: str, run_id: int, attempt: int, sha: str, output: Path,
-             *, clock=time.monotonic) -> int:
-    report = {"schema_version": 1, "platform": platform, "source_sha": sha,
-              "candidate_run_id": run_id, "candidate_attempt": attempt,
-              "status": "validating", "qualification": "not_exercised"}
-    write_report(output, report)
-    child_id = None
-    dispatch_attempted = False
-    correlation = uuid.uuid4().hex
-    title = f"Soak {platform} / {run_id}.{attempt} / {sha} / {correlation}"
-    report["correlation_id"] = correlation
-    write_report(output, report)
-    started = clock()
-    try:
-        validate_candidate(api, platform, run_id, attempt, sha)
-        report["status"] = "dispatching"
-        write_report(output, report)
-        dispatch_attempted = True
-        response = api.request(f"actions/workflows/{WORKER}/dispatches", {
-            "ref": "main", "inputs": {"platform": platform, "candidate_run_id": str(run_id),
-            "candidate_attempt": str(attempt), "candidate_sha": sha, "correlation_id": correlation},
-        })
-        child_id = response.get("workflow_run_id")
-        if not isinstance(child_id, int) or isinstance(child_id, bool) or child_id < 1:
-            raise ValueError("dispatch did not return an owned workflow run id")
-        report.update(worker_run_id=child_id, status="queued")
-        write_report(output, report)
-        report.update(status="dispatched", qualification="pending")
-        write_report(output, report)
-        return 0
-    except (Exception, KeyboardInterrupt) as error:
-        report.update(error=type(error).__name__, elapsed_seconds=round(clock() - started, 3))
-        if report["status"] in ("validating", "dispatching", "queued"):
-            report["status"] = "infrastructure_unavailable"
-        if child_id is None and dispatch_attempted:
-            report["dispatch_outcome_unknown"] = True
-        if child_id is None and dispatch_attempted:
-            # A dispatch may have been accepted before the API connection was
-            # lost. Recover only an exact unguessable correlation, never a
-            # nearby run or another platform's worker.
-            try:
-                runs = api.pages(f"actions/workflows/{WORKER}/runs", "workflow_runs")
-                matching = [run for run in runs if run.get("display_title") == title]
-                if len(matching) == 1:
-                    child_id = matching[0]["id"]
-                    report["worker_run_id"] = child_id
-            except Exception:
-                report["correlation_lookup_unavailable"] = True
-        if child_id is not None:
-            try:
-                api.request(f"actions/runs/{child_id}/force-cancel", {})
-                report["worker_cancel_requested"] = True
-            except Exception as cancel_error:
-                report["worker_cancel_error"] = type(cancel_error).__name__
-        write_report(output, report)
-        return 1
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["dispatch", "validate", "watch", "watch-release"])
+    parser.add_argument("command", choices=["watch-release"])
     parser.add_argument("--repository", required=True)
-    parser.add_argument("--platform", choices=sorted(PLATFORMS))
-    parser.add_argument("--run-id", type=int)
-    parser.add_argument("--attempt", type=int)
-    parser.add_argument("--sha")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.command in ("dispatch", "validate") and any(
-        value is None for value in (args.platform, args.run_id, args.attempt, args.sha)
-    ):
-        parser.error("candidate commands require platform, run-id, attempt and sha")
     api = GitHub(args.repository)
-    if args.command == "validate":
-        name = validate_candidate(api, args.platform, args.run_id, args.attempt, args.sha)
-        result = {"candidate_artifact": name,
-                  "runner": json.dumps(PLATFORMS[args.platform]["runner_labels"])}
-        write_report(args.output, result)
-        with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
-            for name, value in result.items():
-                print(f"{name}={value}", file=stream)
-        return 0
+
     def interrupted(_signal, _frame):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, interrupted)
-    if args.command == "watch-release":
-        names = tuple(f"Exact-tag eight-hour soak ({platform})" for platform in PLATFORMS)
-        return watch_worker(api, int(os.environ["GITHUB_RUN_ID"]), args.output, workload_names=names)
-    if args.command == "watch":
-        # The token belongs to this worker workflow, so cancellation cannot be
-        # redirected through a caller-supplied run id.
-        return watch_worker(api, int(os.environ["GITHUB_RUN_ID"]), args.output)
-    return dispatch(api, args.platform, args.run_id, args.attempt, args.sha, args.output)
+    # The token belongs to this release workflow, so cancellation cannot be
+    # redirected through a caller-supplied run id.
+    names = tuple(f"Exact-tag eight-hour soak ({platform})" for platform in PLATFORMS)
+    return watch_worker(api, int(os.environ["GITHUB_RUN_ID"]), args.output, workload_names=names)
 
 
 if __name__ == "__main__":

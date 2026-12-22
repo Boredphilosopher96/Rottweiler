@@ -13,6 +13,7 @@
     {
       "id": "plugin-host",
       "directory": "packages/plugin-host",
+      "local_dependencies": true,
       "checks": [
         "typecheck",
         "test"
@@ -38,6 +39,7 @@
     {
       "id": "js-host",
       "directory": "packages/js-host",
+      "local_dependencies": true,
       "checks": [
         "typecheck",
         "test"

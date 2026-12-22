@@ -44,8 +44,6 @@ class RustPlatformBoundaryTests(unittest.TestCase):
     def test_native_plugin_tests_prepare_the_worker_before_execution(self):
         for workflow_name, job_name, consumer in [
             ("ci.yml", "test", "cargo test"),
-            ("quality.yml", "rust-coverage", "cargo llvm-cov"),
-            ("quality.yml", "security-mutation", "cargo mutants"),
             ("release.yml", "release-gate", "cargo test"),
         ]:
             workflow = yaml.safe_load((ROOT / ".github/workflows" / workflow_name).read_text())

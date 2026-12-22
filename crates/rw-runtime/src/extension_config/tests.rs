@@ -508,7 +508,12 @@ fn plugin_default_cwd_is_manifest_package_not_configuration_base() {
     assert_eq!(
         catalog.plugins[0].target,
         DiscoveredPluginTarget::Executable {
-            argv: vec!["/usr/bin/true".to_owned()],
+            argv: vec![
+                fs::canonicalize("/usr/bin/true")
+                    .expect("true")
+                    .display()
+                    .to_string()
+            ],
             cwd: package.canonicalize().expect("package"),
         }
     );

@@ -52,7 +52,7 @@ impl SessionIndexReadControl {
             Ok(())
         }
     }
-    pub(super) fn install(&self, connection: &Connection) -> Result<(), SessionStoreError> {
+    pub(super) fn install(&self, connection: &mut Connection) -> Result<(), SessionStoreError> {
         self.check()?;
         connection.busy_timeout(
             self.deadline

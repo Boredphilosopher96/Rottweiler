@@ -6,7 +6,7 @@ use rmcp::{
     ErrorData as McpProtocolError,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-        ServerCapabilities, ServerInfo, Tool, ToolsCapability,
+        ServerCapabilities, ServerConfig, Tool, ToolsCapability,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -308,10 +308,10 @@ fn tool_error(message: &str) -> CallToolResponse {
 }
 
 impl RottweilerMcpServer {
-    fn get_info() -> ServerInfo {
+    fn get_info() -> ServerConfig {
         let mut capabilities = ServerCapabilities::default();
         capabilities.tools = Some(ToolsCapability::default());
-        ServerInfo::new(capabilities)
+        ServerConfig::new(capabilities)
             .with_server_info(Implementation::new("rottweiler", env!("CARGO_PKG_VERSION")))
             .with_instructions("Rottweiler coding-agent sessions and approved tools")
     }

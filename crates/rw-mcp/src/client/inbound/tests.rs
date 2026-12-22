@@ -196,7 +196,7 @@ async fn prompt_reads_do_not_reuse_or_fall_back_to_an_uncharged_peer_cache() {
     use std::sync::atomic::AtomicUsize;
     struct ChangingPrompt(Arc<AtomicUsize>);
     impl rmcp::ServerHandler for ChangingPrompt {
-        fn get_info(&self) -> rmcp::model::ServerInfo {
+        fn get_info(&self) -> rmcp::model::ServerConfig {
             serde_json::from_value(json!({
                 "protocolVersion": rmcp::model::ProtocolVersion::default(),
                 "capabilities": {"prompts": {}},
