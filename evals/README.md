@@ -30,5 +30,5 @@ process, deleted before the turn begins, and never placed in a command line or
 Rottweiler event log. Harbor retains verifier reward, Rottweiler stream JSON,
 and `rw stats --json` output for solve-rate, token, wall-time, and cost analysis.
 
-Live benchmark execution is intentionally restricted to the nightly/release
+Live benchmark execution is intentionally restricted to the release
 networked lane. Pull-request tests exercise the same CLI using replay fixtures.

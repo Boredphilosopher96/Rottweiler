@@ -144,7 +144,7 @@ impl CheckpointBlobStore {
         ) {
             return Err(CheckpointError::CorruptBlobQuota);
         }
-        let connection = Connection::open_with_flags(
+        let mut connection = Connection::open_with_flags(
             &resolved,
             OpenFlags::SQLITE_OPEN_READ_ONLY
                 | OpenFlags::SQLITE_OPEN_NOFOLLOW

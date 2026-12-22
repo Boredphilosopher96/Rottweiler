@@ -157,82 +157,26 @@ class CiHardeningContractTests(unittest.TestCase):
         self.assertIn("native_candidate.py prepare", smoke)
         self.assertIn("ROTTWEILER_PERF_SMOKE: 1", smoke)
         self.assertIn("ROTTWEILER_PERF_SAMPLES: 100", smoke)
-        self.assertIn("test:perf", smoke)
-        tui_smoke = workflow_job(workflow, "tui-performance-smoke")
-        self.assertIn("ROTTWEILER_PERF_SMOKE: 1", tui_smoke)
-        self.assertIn("test:perf", tui_smoke)
+        packages = workflow_job(workflow, "packages")
+        self.assertIn("ROTTWEILER_PERF_SMOKE: 1", packages)
+        self.assertIn("test:perf", packages)
+        self.assertIn("ci_inventory.py list", packages)
 
-    def test_nightly_budgets_are_blocking_and_missing_runners_fail_closed(self) -> None:
-        workflow = (ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8")
-        self.assert_checkout_credentials_are_not_persisted(workflow)
-        self.assertIn('cron: "17 5 * * 1"', workflow)
-        self.assertNotIn('cron: "17 5 * * *"', workflow)
-        linux_release = workflow.split("  linux-release-budget:", 1)[1].split(
-            "  macos-release-budget:", 1
-        )[0]
-        macos_release = workflow.split("  macos-release-budget:", 1)[1].split(
-            "  macos-soak-dispatch:", 1
-        )[0]
-        runner_contract = workflow.split("  runner-contract:", 1)[1].split(
-            "  fuzz:", 1
-        )[0]
-        self.assertNotIn("continue-on-error", linux_release + macos_release)
-        self.assertIn(
-            "needs: linux-candidate-build", linux_release
-        )
-        self.assertNotIn("macos-candidate-build", linux_release)
-        self.assertNotIn("needs: runner-contract", macos_release)
-        self.assertIn(
-            "runs-on: ubuntu-24.04", linux_release
-        )
-        self.assertIn("runs-on: macos-15", macos_release)
-        self.assertNotIn("self-hosted", macos_release)
-        self.assertIn("--platform linux-x86_64", linux_release)
-        self.assertIn("--platform darwin-arm64", macos_release)
-        for release_budget in (linux_release, macos_release):
-            self.assertIn("--require-measured", release_budget)
-            self.assertIn("m4_release_gate.sh", release_budget)
-        self.assertIn("ROTTWEILER_SELF_HOSTED_RUNNERS", runner_contract)
-        self.assertIn("exit 1", runner_contract)
-        self.assertIn("scripts/check-runner-capacity.py", runner_contract)
-        worker = (ROOT / ".github/workflows/protected-soak.yml").read_text(encoding="utf-8")
-        soak = workflow_job(worker, "soak")
-        self.assertIn("needs: validate", soak)
-        for prefix, platform in (("linux", "linux-x86_64"), ("macos", "darwin-arm64")):
-            dispatch = workflow_job(workflow, prefix + "-soak-dispatch")
-            self.assertIn("needs: " + prefix + "-candidate-build", dispatch)
-            self.assertIn("--platform " + platform, dispatch)
-            self.assertIn("scripts/check-runner-capacity.py", dispatch)
-            self.assertIn("scripts/soak_dispatch.py dispatch", dispatch)
-        self.assertNotIn("cargo-release.sh build", soak)
-        self.assertIn("${{ needs.validate.outputs.candidate_artifact }}", soak)
-        self.assertIn("native_candidate.py prepare", soak)
-        self.assertIn("${{ steps.components.outputs.engine }}", soak)
-        self.assertIn("${{ steps.components.outputs.js_host }}", soak)
-        self.assertNotIn("bun run build", soak)
-        self.assertNotIn("--require-measured", soak)
-        wsl2 = workflow_job(workflow, "wsl2-acceptance")
-        self.assertIn("runs-on: windows-2025", wsl2)
-        self.assertNotIn("self-hosted", wsl2)
-        self.assertNotIn("needs: runner-contract", wsl2)
-        self.assertIn("wsl.exe --install --distribution Ubuntu-24.04 --no-launch", wsl2)
-        self.assertIn("wsl.exe --distribution Ubuntu-24.04 --exec", wsl2)
-        self.assertIn("scripts/provision-wsl-ci.sh", wsl2)
-        hosted_terminal_bench = workflow_job(workflow, "terminal-bench")
-        self.assertIn("runs-on: ubuntu-24.04", hosted_terminal_bench)
-        self.assertNotIn("self-hosted", hosted_terminal_bench)
-        self.assertNotIn("needs: runner-contract", hosted_terminal_bench)
-        terminal_bench = workflow.split("  terminal-bench:", 1)[1]
-        job_environment = terminal_bench.split("    steps:", 1)[0]
-        run_step = terminal_bench.split("      - name: Run pinned 20-task subset", 1)[1].split(
-            "      - name:", 1
-        )[0]
-        self.assertNotIn("secrets.ROTTWEILER_EVAL_API_KEY", job_environment)
-        self.assertIn("secrets.OPENAI_API_KEY", run_step)
-        self.assertIn("secrets.ANTHROPIC_API_KEY", run_step)
-        self.assertIn('ROTTWEILER_EVAL_API_KEY="$key"', run_step)
-        self.assertIn("if: steps.release_version.outputs.major != '0'", run_step)
-        self.assertNotIn("models: read", workflow)
+    def test_scheduled_work_needs_no_private_infrastructure(self) -> None:
+        scheduled = []
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            workflow = path.read_text(encoding="utf-8")
+            if "\n  schedule:" in workflow:
+                scheduled.append(path.name)
+                self.assertNotIn("self-hosted", workflow)
+                self.assertNotIn("ROTTWEILER_SELF_HOSTED_RUNNERS", workflow)
+                self.assertNotIn("secrets.", workflow)
+                self.assert_checkout_credentials_are_not_persisted(workflow)
+        self.assertEqual(scheduled, ["fuzz.yml"])
+        fuzz = (ROOT / ".github/workflows/fuzz.yml").read_text(encoding="utf-8")
+        self.assertIn('cron: "17 5 * * 1"', fuzz)
+        self.assertIn("fuzz/rust-toolchain.toml", fuzz)
+        self.assertIn("fuzz list", fuzz)
 
     def test_release_soak_requires_reviewed_measured_baselines(self) -> None:
         workflow = (ROOT / ".github/workflows/release.yml").read_text(
@@ -330,7 +274,6 @@ class CiHardeningContractTests(unittest.TestCase):
         performance = (ROOT / ".github/workflows/performance.yml").read_text(
             encoding="utf-8"
         )
-        nightly = (ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8")
         release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assert_checkout_credentials_are_not_persisted(performance)
         self.assertIn("on:\n  workflow_dispatch:", performance)
@@ -405,38 +348,6 @@ class CiHardeningContractTests(unittest.TestCase):
         self.assertIn("HOMEBREW_TAP_DEPLOY_KEY", preflight)
         self.assertNotIn("HOMEBREW_TAP_TOKEN", preflight)
 
-    def test_quality_workflow_pins_coverage_and_mutation_tools(self) -> None:
-        workflow = (ROOT / ".github/workflows/quality.yml").read_text(
-            encoding="utf-8"
-        )
-        self.assert_checkout_credentials_are_not_persisted(workflow)
-        self.assertIn("cargo-llvm-cov --version 0.8.7", workflow)
-        self.assertIn("cargo-mutants --version 27.1.0", workflow)
-        self.assertIn("cargo llvm-cov", workflow)
-        self.assertIn("cargo mutants", workflow)
-        self.assertIn("--jobs 2", workflow)
-        self.assertIn("--re \"${{ matrix.filter }}\"", workflow)
-        self.assertIn("scripts/check-mutation-score.py", workflow)
-        self.assertIn("--minimum-score \"${{ matrix.minimum_score }}\"", workflow)
-        self.assertIn("--component llvm-tools-preview,rustfmt,clippy", workflow)
-        self.assertIn("--component rustfmt,clippy", workflow)
-        self.assertNotIn("--in-place", workflow)
-        self.assertEqual(
-            workflow.count("oven-sh/setup-bun@"),
-            2,
-        )
-        self.assertEqual(
-            workflow.count("python3 scripts/ci_inventory.py install js-host --build-dependencies"),
-            2,
-        )
-        for boundary in (
-            "crates/rw-core/src/permission.rs",
-            "crates/rw-store/src/trust.rs",
-            "crates/rw-core/src/update.rs",
-            "crates/rw-ext/src/plugin.rs",
-        ):
-            self.assertIn(boundary, workflow)
-
     def test_dependabot_is_weekly_grouped_and_does_not_hide_major_upgrades(
         self,
     ) -> None:
@@ -444,9 +355,9 @@ class CiHardeningContractTests(unittest.TestCase):
         document = yaml.load(configuration, Loader=yaml.BaseLoader)
         packages = json.loads((ROOT / "contracts/package-inventory.json").read_text())["packages"]
         updates = document["updates"]
-        self.assertEqual(len(updates), len(packages) + 3)
-        self.assertEqual({entry["directory"] for entry in updates if entry["package-ecosystem"] == "bun"},
-                         {"/" + package["directory"] for package in packages})
+        updatable = {"/" + package["directory"] for package in packages if not package.get("local_dependencies")}
+        self.assertEqual(len(updates), len(updatable) + 3)
+        self.assertEqual({entry["directory"] for entry in updates if entry["package-ecosystem"] == "bun"}, updatable)
         for group in document["multi-ecosystem-groups"].values():
             self.assertEqual(group["schedule"]["interval"], "weekly")
             self.assertEqual(group["schedule"]["day"], "monday")
@@ -582,15 +493,13 @@ class CiHardeningContractTests(unittest.TestCase):
     def test_rerun_artifacts_preserve_producers_and_version_evidence(self) -> None:
         workflows = {
             name: (ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8")
-            for name in ("performance", "nightly", "release", "release-preflight", "protected-soak")
+            for name in ("performance", "release", "release-preflight")
         }
 
-        for workflow_name, platforms in (("performance", ("linux",)), ("nightly", ("linux", "macos"))):
-            for platform in platforms:
-                producer = workflow_job(workflows[workflow_name], platform + "-candidate-build")
-                self.assertIn(f"name: {platform}-native-candidate-" + "${{ github.run_id }}-${{ github.run_attempt }}", producer)
-                self.assertIn("candidate_artifact:", producer)
-                self.assertNotIn("overwrite: true", producer)
+        producer = workflow_job(workflows["performance"], "linux-candidate-build")
+        self.assertIn("name: linux-native-candidate-${{ github.run_id }}-${{ github.run_attempt }}", producer)
+        self.assertIn("candidate_artifact:", producer)
+        self.assertNotIn("overwrite: true", producer)
 
         release = workflows["release"]
         for platform in ("linux-x86_64", "darwin-arm64"):
@@ -603,15 +512,9 @@ class CiHardeningContractTests(unittest.TestCase):
                 self.assertIn("overwrite: true", build)
 
         expected_evidence_names = {
-            "protected-soak": ("soak-${{ inputs.platform }}-${{ github.run_id }}-${{ github.run_attempt }}",),
             "performance": (
                 "manual-performance-linux-x86_64-${{ github.run_id }}-${{ github.run_attempt }}",
                 "manual-performance-darwin-arm64-${{ github.run_id }}-${{ github.run_attempt }}",
-            ),
-            "nightly": (
-                "nightly-performance-linux-x86_64-${{ github.run_id }}-${{ github.run_attempt }}",
-                "nightly-performance-darwin-arm64-${{ github.run_id }}-${{ github.run_attempt }}",
-                "terminal-bench-${{ github.run_id }}-${{ github.run_attempt }}",
             ),
             "release": (
                 "release-gate-evidence-${{ github.ref_name }}-${{ github.run_attempt }}",

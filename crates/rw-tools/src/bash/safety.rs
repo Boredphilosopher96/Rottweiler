@@ -248,6 +248,9 @@ fn resolve_audited_package_binary(candidates: &[&str], package: &str) -> Option<
     None
 }
 
+/// Ubuntu resolves its coreutils commands into this distribution-owned directory.
+const DISTRIBUTION_COREUTILS: &str = "/usr/lib/cargo/bin/coreutils";
+
 pub(super) fn resolve_audited_system_binary(candidates: &[&str]) -> Option<PathBuf> {
     #[cfg(unix)]
     {
@@ -257,7 +260,10 @@ pub(super) fn resolve_audited_system_binary(candidates: &[&str]) -> Option<PathB
             let Ok(canonical) = Path::new(candidate).canonicalize() else {
                 continue;
             };
-            if !canonical.starts_with("/usr/bin") && !canonical.starts_with("/bin") {
+            if !canonical.starts_with("/usr/bin")
+                && !canonical.starts_with("/bin")
+                && canonical.parent() != Some(Path::new(DISTRIBUTION_COREUTILS))
+            {
                 continue;
             }
             let Ok(metadata) = canonical.metadata() else {

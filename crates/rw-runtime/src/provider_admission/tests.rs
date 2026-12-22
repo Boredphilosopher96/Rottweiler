@@ -52,7 +52,9 @@ async fn completed_unconsumed_replies_keep_admission_credit() {
         completion.await.unwrap();
     }
     assert!(matches!(service.enqueue(|_| Ok(())), Err(Error::Capacity)));
-    drop(replies.pop());
+    // The serial worker published the first reply before it started the next job,
+    // so dropping that reply always returns a held credit.
+    drop(replies.remove(0));
     service.request(|_| Ok(())).await.unwrap();
     drop(replies);
     service.shutdown().await.unwrap();

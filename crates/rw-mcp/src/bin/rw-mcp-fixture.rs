@@ -7,7 +7,7 @@ use rmcp::{
         GetPromptRequestParams, GetPromptResponse, GetPromptResult, Implementation,
         ListPromptsResult, ListResourcesResult, ListToolsResult, Prompt, PromptMessage,
         ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-        ResourceContents, Role, ServerCapabilities, ServerInfo, Tool,
+        ResourceContents, Role, ServerCapabilities, ServerConfig, Tool,
     },
 };
 use serde_json::json;
@@ -18,8 +18,8 @@ struct Fixture {
 }
 
 impl ServerHandler for Fixture {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_resources()

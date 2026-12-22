@@ -58,7 +58,7 @@ class EvidencePublicationTests(unittest.TestCase):
                 if step.get("name") == "Upload verified native candidate":
                     self.assertTrue(step["uses"].startswith("actions/upload-artifact@"))
                     self.assertNotIn("continue-on-error", step)
-        self.assertGreater(count, 10)
+        self.assertGreaterEqual(count, len(workflow["jobs"]))
 
 
 if __name__ == "__main__":

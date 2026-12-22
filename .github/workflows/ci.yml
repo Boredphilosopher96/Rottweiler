@@ -16,7 +16,7 @@ jobs:
   contracts:
     name: CI contracts
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,7 +28,16 @@ jobs:
           echo "$RUNNER_TEMP/ci-python/bin" >> "$GITHUB_PATH"
       - name: Validate executable workflow expressions
         run: python3 scripts/ci_evidence.py --gate workflows --output ci-results/workflows.json -- scripts/check-workflows.sh
+      - name: Validate the package inventory
+        run: python3 scripts/ci_evidence.py --gate inventory --output ci-results/inventory.json -- python3 scripts/ci_inventory.py check
       - run: python3 scripts/ci_evidence.py --gate python-contracts --output ci-results/python.json -- python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - run: rustup override set 1.97.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: "fuzz -> target"
+      - name: Compile every fuzz target
+        run: python3 scripts/ci_evidence.py --gate fuzz-compile --output ci-results/fuzz.json -- cargo check --locked --manifest-path fuzz/Cargo.toml --bins
       - name: Retain gate evidence
         if: always()
         uses: ./.github/actions/retain-evidence
@@ -37,44 +46,19 @@ jobs:
           path: ci-results/
           retention-days: 30
 
-  package-inventory:
-    name: Package inventory
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      packages: ${{ steps.inventory.outputs.packages }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install CI Python dependencies
-        run: |
-          python3 -m venv "$RUNNER_TEMP/ci-python"
-          "$RUNNER_TEMP/ci-python/bin/pip" install -r scripts/requirements-ci.txt
-          echo "$RUNNER_TEMP/ci-python/bin" >> "$GITHUB_PATH"
-      - id: inventory
-        run: |
-          python3 scripts/ci_evidence.py --gate inventory --output ci-results/inventory.json -- python3 scripts/ci_inventory.py check
-          echo "packages=$(python3 scripts/ci_inventory.py matrix)" >> "$GITHUB_OUTPUT"
-      - name: Retain inventory evidence
-        if: always()
-        uses: ./.github/actions/retain-evidence
-        with:
-          name: ci-inventory-${{ github.run_attempt }}
-          path: ci-results/
-          retention-days: 30
-
   packages:
-    name: Package ${{ matrix.package }} (${{ matrix.os }})
-    needs: package-inventory
+    name: Packages (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      ROTTWEILER_CREDENTIAL_BACKEND: file
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, ubuntu-latest]
-        package: ${{ fromJSON(needs.package-inventory.outputs.packages) }}
     steps:
+      - name: Configure native cache
+        run: echo "ROTTWEILER_NATIVE_CACHE_DIR=$RUNNER_TEMP/rottweiler-native-cache" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -85,42 +69,35 @@ jobs:
         with:
           node-version: 24
       - name: Prepare TUI source native prerequisite
-        if: matrix.package == 'tui'
         run: |
           python3 scripts/ci_inventory.py install tui --build-dependencies
           library=$(python3 scripts/build-opentui-native.py)
           echo "ROTTWEILER_OPENTUI_LIBRARY=$library" >> "$GITHUB_ENV"
-      - run: |
-          ownership=
-          if [ "${{ matrix.package }}" = tui ]; then ownership=--delegated; fi
-          python3 scripts/ci_evidence.py $ownership --gate package --output ci-results/package.json -- python3 scripts/ci_inventory.py package "${{ matrix.package }}"
+      - name: Check every inventoried package
+        shell: bash
+        run: |
+          packages=$(python3 scripts/ci_inventory.py list)
+          failed=()
+          for package in $packages; do
+            ownership=
+            if [ "$package" = tui ]; then ownership=--delegated; fi
+            python3 scripts/ci_evidence.py $ownership --gate package --output "ci-results/package-$package.json" -- \
+              python3 scripts/ci_inventory.py package "$package" || failed+=("$package")
+          done
+          if [ "${#failed[@]}" -ne 0 ]; then
+            echo "::error::Failed packages: ${failed[*]}"
+            exit 1
+          fi
+      - name: Enforce TUI transport and render-loop budgets
+        env:
+          ROTTWEILER_PERF_SMOKE: 1
+          ROTTWEILER_PERF_OUTPUT: ${{ github.workspace }}/ci-results/tui-metrics.json
+        run: python3 scripts/ci_evidence.py --delegated --gate tui-smoke --output ci-results/tui.json -- python3 scripts/tui_tests.py test:perf
       - name: Retain gate evidence
         if: always()
         uses: ./.github/actions/retain-evidence
         with:
-          name: ci-${{ github.job }}-${{ matrix.os }}-${{ matrix.package }}-${{ github.run_attempt }}
-          path: ci-results/
-          retention-days: 30
-
-  fuzz-compile:
-    name: Compile every fuzz target
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install 1.97.1 --profile minimal
-      - run: rustup override set 1.97.1
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: "fuzz -> target"
-      - run: python3 scripts/ci_evidence.py --gate fuzz-compile --output ci-results/fuzz.json -- cargo check --locked --manifest-path fuzz/Cargo.toml --bins
-      - name: Retain gate evidence
-        if: always()
-        uses: ./.github/actions/retain-evidence
-        with:
-          name: ci-${{ github.job }}-linux-core-${{ github.run_attempt }}
+          name: ci-${{ github.job }}-${{ matrix.os }}-${{ github.run_attempt }}
           path: ci-results/
           retention-days: 30
 
@@ -385,44 +362,6 @@ jobs:
           path: ci-results/
           retention-days: 30
 
-  tui-performance-smoke:
-    name: Per-PR TUI performance smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    env:
-      ROTTWEILER_CREDENTIAL_BACKEND: file
-      ROTTWEILER_PERF_SMOKE: 1
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, ubuntu-latest]
-    steps:
-      - name: Configure native cache
-        run: echo "ROTTWEILER_NATIVE_CACHE_DIR=$RUNNER_TEMP/rottweiler-native-cache" >> "$GITHUB_ENV"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.3.14
-      - run: bun install --frozen-lockfile
-        working-directory: packages/tui
-      - name: Prepare verified source renderer
-        run: |
-          library=$(python3 scripts/build-opentui-native.py)
-          echo "ROTTWEILER_OPENTUI_LIBRARY=$library" >> "$GITHUB_ENV"
-      - name: Enforce TUI transport and render-loop budgets
-        env:
-          ROTTWEILER_PERF_OUTPUT: ${{ github.workspace }}/ci-results/tui-metrics.json
-        run: python3 scripts/ci_evidence.py --delegated --gate tui-smoke --output ci-results/tui.json -- python3 scripts/tui_tests.py test:perf
-      - name: Retain gate evidence
-        if: always()
-        uses: ./.github/actions/retain-evidence
-        with:
-          name: ci-${{ github.job }}-${{ matrix.os }}-core-${{ github.run_attempt }}
-          path: ci-results/
-          retention-days: 30
-
   m4-ssh-loopback:
     name: M4 SSH loopback contract
     needs: linux-candidate-build
@@ -560,7 +499,7 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [linux-candidate-build, macos-candidate-build, contracts, package-inventory, packages, fuzz-compile, test, security-tests, performance-smoke, tui-performance-smoke, m4-ssh-loopback, ux-acceptance, supply-chain]
+    needs: [linux-candidate-build, macos-candidate-build, contracts, packages, test, security-tests, performance-smoke, m4-ssh-loopback, ux-acceptance, supply-chain]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

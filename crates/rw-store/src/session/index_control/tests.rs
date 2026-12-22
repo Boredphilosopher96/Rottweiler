@@ -78,9 +78,9 @@ fn expired_deadline_is_sticky_before_statement_start() {
         deadline: Instant::now(),
         ..SessionIndexReadControl::new()
     };
-    let connection = Connection::open_in_memory().expect("sqlite");
+    let mut connection = Connection::open_in_memory().expect("sqlite");
     assert!(matches!(
-        control.install(&connection),
+        control.install(&mut connection),
         Err(SessionStoreError::IndexReadInterrupted)
     ));
 }

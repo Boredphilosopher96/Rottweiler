@@ -31,7 +31,7 @@ class CiInventoryTests(unittest.TestCase):
         workflow = CI.load_workflow(ROOT)
         self.assertEqual(CI.check_workflow(workflow), [])
         omitted = copy.deepcopy(workflow)
-        omitted["jobs"]["required"]["needs"].remove("tui-performance-smoke")
+        omitted["jobs"]["required"]["needs"].remove("packages")
         self.assertTrue(CI.check_workflow(omitted))
         conditional = copy.deepcopy(workflow)
         conditional["jobs"]["required"]["if"] = "success()"

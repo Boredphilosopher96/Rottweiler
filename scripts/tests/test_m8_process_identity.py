@@ -84,7 +84,7 @@ class ProcessImageTests(unittest.TestCase):
     def test_actual_sealed_memfd_exec_has_exact_identity_despite_spoofed_argv(self) -> None:
         import fcntl
 
-        fixture = Path(shutil.which("sleep")).resolve()
+        fixture = Path(shutil.which("bash")).resolve()
         descriptor = os.memfd_create("m8-approved-fixture", os.MFD_ALLOW_SEALING)
         child = None
         try:
@@ -96,15 +96,17 @@ class ProcessImageTests(unittest.TestCase):
             os.fchmod(descriptor, 0o500)
             fcntl.fcntl(descriptor, fcntl.F_ADD_SEALS,
                         fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
-            child = subprocess.Popen(["spoofed-argv", "30"],
+            # Bash ignores argv[0]; a multi-call coreutils binary would dispatch on it.
+            child = subprocess.Popen(["spoofed-argv", "-c", "read -r _"], stdin=subprocess.PIPE,
                                      executable=f"/proc/self/fd/{descriptor}",
                                      pass_fds=(descriptor,), start_new_session=True)
-            descendants = [(child.pid, os.getpid(), child.pid, "spoofed-argv 30")]
+            descendants = [(child.pid, os.getpid(), child.pid, "spoofed-argv -c read -r _")]
             self.assertEqual(M8.fixture_processes(descendants, fixture), [(child.pid, child.pid)])
         finally:
             if child is not None:
                 child.kill()
                 child.wait(timeout=5)
+                child.stdin.close()
             os.close(descriptor)
 
 

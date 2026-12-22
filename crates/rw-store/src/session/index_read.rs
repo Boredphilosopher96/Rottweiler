@@ -18,13 +18,13 @@ pub(super) fn read_index<T>(
     if canonical_path.parent() != Some(canonical_root.as_path()) {
         return Err(SessionStoreError::UnsafeSessionIndex);
     }
-    let connection = Connection::open_with_flags(
+    let mut connection = Connection::open_with_flags(
         canonical_path,
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
             | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )?;
-    control.install(&connection)?;
+    control.install(&mut connection)?;
     connection.execute_batch("PRAGMA query_only=ON; PRAGMA cache_size=-1024; PRAGMA mmap_size=0; PRAGMA temp_store=FILE;")?;
     if !same_index_file(&before, &validate_read_only_index(&path)?) {
         return Err(SessionStoreError::UnsafeSessionIndex);

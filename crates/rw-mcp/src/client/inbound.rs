@@ -2,7 +2,7 @@
 use rmcp::{
     ErrorData,
     model::{
-        ClientCapabilities, ClientInfo, ClientResult, ErrorCode, Implementation,
+        ClientCapabilities, ClientConfig, ClientResult, ErrorCode, Implementation,
         ServerNotification, ServerRequest,
     },
     service::{NotificationContext, RequestContext, RoleClient, Service},
@@ -101,8 +101,8 @@ impl Service<RoleClient> for McpInboundRouter {
         Ok(())
     }
 
-    fn get_info(&self) -> ClientInfo {
-        ClientInfo::new(
+    fn get_info(&self) -> ClientConfig {
+        ClientConfig::new(
             ClientCapabilities::default(),
             Implementation::new("rottweiler", env!("CARGO_PKG_VERSION")),
         )

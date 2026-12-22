@@ -23,7 +23,7 @@ class SourceNativeContractTests(unittest.TestCase):
                 self.assertIn("Prepare and export ROTTWEILER_OPENTUI_LIBRARY", result.stderr)
 
     def test_workflow_source_suites_have_explicit_native_preparation(self):
-        for name in ("ci", "nightly", "performance", "quality", "release"):
+        for name in ("ci", "performance", "release"):
             workflow = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text())
             for job_name, job in workflow["jobs"].items():
                 commands = [step.get("run", "") for step in job.get("steps", [])]

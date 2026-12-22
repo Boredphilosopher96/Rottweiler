@@ -51,6 +51,10 @@ def check_inventory(root: Path) -> list[str]:
     errors.extend(f"missing inventory manifest: {path}" for path in sorted(owned - actual))
     for package in document["packages"]:
         manifest = json.loads((root / package["directory"] / "package.json").read_text())
+        dependencies = manifest.get("dependencies", {}) | manifest.get("devDependencies", {})
+        local = any(isinstance(spec, str) and spec.startswith("file:") for spec in dependencies.values())
+        if local != package.get("local_dependencies", False):
+            errors.append(f'{package["id"]}: local_dependencies must record its file: dependencies')
         for check in package["checks"]:
             if check not in manifest.get("scripts", {}):
                 errors.append(f'{package["id"]}: missing script {check}')
@@ -65,7 +69,7 @@ def check_inventory(root: Path) -> list[str]:
             errors.append(f'{package["id"]}: missing Bun lockfile')
     import yaml
     updater = yaml.load((root / ".github/dependabot.yml").read_text(), Loader=yaml.BaseLoader)
-    expected = {"/" + p["directory"] for p in document["packages"]}
+    expected = {"/" + p["directory"] for p in document["packages"] if not p.get("local_dependencies")}
     observed = {u.get("directory") for u in updater["updates"] if u.get("package-ecosystem") == "bun"}
     if observed != expected:
         errors.append("Dependabot Bun coverage differs from package inventory")
@@ -159,14 +163,14 @@ def install(root: Path, ids: list[str], build_dependencies: bool = False, *, std
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["check", "matrix", "install", "package", "required"])
+    parser.add_argument("command", choices=["check", "list", "install", "package", "required"])
     parser.add_argument("packages", nargs="*")
     parser.add_argument("--build-dependencies", action="store_true",
                         help="build local package exports before installing their consumers")
     args = parser.parse_args()
     errors: list[str] = []
-    if args.command == "matrix":
-        print(json.dumps([p["id"] for p in inventory(ROOT)["packages"]]))
+    if args.command == "list":
+        print("\n".join(p["id"] for p in inventory(ROOT)["packages"]))
     elif args.command == "check":
         errors = check_inventory(ROOT) + check_workflow(load_workflow(ROOT))
     elif args.command == "required":
